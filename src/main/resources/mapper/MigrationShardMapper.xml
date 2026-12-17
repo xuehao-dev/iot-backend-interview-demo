@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.example.alarm.batch.mapper.MigrationShardMapper">
+
+    <insert id="batchInsertShards">
+        INSERT INTO t_migration_shard (shard_id, start_id, end_id, cursor_id, status, committed_rows)
+        VALUES
+        <foreach collection="shards" item="s" separator=",">
+            (#{s.shardId}, #{s.startId}, #{s.endId}, #{s.cursorId}, #{s.status}, #{s.committedRows})
+        </foreach>
+    </insert>
+
+    <select id="findByShardId" resultType="com.example.alarm.batch.model.MigrationShard">
+        SELECT shard_id, start_id, end_id, cursor_id, status, committed_rows
+        FROM t_migration_shard
+        WHERE shard_id = #{shardId}
+    </select>
+
+    <select id="findPendingShardsForWorker" resultType="com.example.alarm.batch.model.MigrationShard">
+        SELECT shard_id, start_id, end_id, cursor_id, status, committed_rows
+        FROM t_migration_shard
+        WHERE status != 'DONE'
+          AND MOD(shard_id - 1, #{workerTotal}) = #{workerIndex}
+        ORDER BY shard_id ASC
+    </select>
+
+    <update id="advanceCursor">
+        UPDATE t_migration_shard
+        SET cursor_id = #{newCursorId},
+            committed_rows = committed_rows + #{addedRows},
+            status = #{status}
+        WHERE shard_id = #{shardId}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE t_migration_shard
+        SET status = #{status}
+        WHERE shard_id = #{shardId}
+    </update>
+
+    <select id="countAll" resultType="int">
+        SELECT COUNT(*) FROM t_migration_shard
+    </select>
+
+    <update id="truncate">
+        TRUNCATE TABLE t_migration_shard
+    </update>
+
+</mapper>
