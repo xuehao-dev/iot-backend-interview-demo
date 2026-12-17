@@ -26,6 +26,11 @@ spring:
     database: 0
     timeout: 5000ms
 
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
 demo:
   runner:
     enabled: true
