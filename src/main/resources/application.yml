@@ -1,0 +1,31 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: iot-backend-interview-demo
+  datasource:
+    # 关键参数：rewriteBatchedStatements=true 开启 JDBC 批量 INSERT 合并重写，100w 入库性能提升 10 倍以上
+    url: jdbc:mysql://127.0.0.1:3306/iot_interview_demo?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 连接池大小需大于等于批处理线程池并发度，避免并发线程互等连接死锁
+      minimum-idle: 8
+      maximum-pool-size: 20
+      connection-timeout: 30000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      encoding: UTF-8
+  redis:
+    host: 127.0.0.1
+    port: 6379
+    database: 0
+    timeout: 5000ms
+
+demo:
+  runner:
+    enabled: true
