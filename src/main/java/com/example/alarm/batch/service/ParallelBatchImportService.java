@@ -1,8 +1,8 @@
 package com.example.alarm.batch.service;
 
+import com.example.alarm.batch.mapper.DeviceAssetMapper;
 import com.example.alarm.batch.model.BatchSummary;
 import com.example.alarm.batch.model.DeviceAssetRecord;
-import com.example.alarm.batch.repository.DeviceAssetRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -14,25 +14,27 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 【核心类】CompletableFuture + 自定义线程池 + 真实 Spring TransactionTemplate 编程式事务处理 100w 条 MySQL 数据
+ * 【核心类】CompletableFuture + 自定义线程池 + MyBatis 批量插入 + Spring 编程式事务（TransactionTemplate）处理 100w 条数据
  *
- * 1. TransactionTemplate 由 Spring Boot 自动装配，底层连接真实 MySQL DataSourceTransactionManager；
+ * 1. TransactionTemplate 由 Spring Boot 自动装配，mybatis-spring 自动把每个子线程的 SqlSession
+ *    绑定到该线程当前的 Spring DataSourceTransactionManager 事务上；
  * 2. 每个子线程独立开启、提交或回滚自己这一批次的小事务，避免 100w 单一大事务锁表与撑爆 Undo Log；
- * 3. 若某批次中途遇到脏数据：前面已写入 MySQL 的半批数据会被真实 ROLLBACK 撤销，其余正常批次不受影响。
+ * 3. 某批次中途遇到脏数据时，先通过 MyBatis 写入的前半批数据会被 MySQL InnoDB 真实 ROLLBACK 撤销，
+ *    其余正常批次不受任何影响。
  */
 @Service
 public class ParallelBatchImportService {
 
     private final ThreadPoolExecutor batchExecutor;
     private final TransactionTemplate transactionTemplate;
-    private final DeviceAssetRepository repository;
+    private final DeviceAssetMapper deviceAssetMapper;
 
     public ParallelBatchImportService(@Qualifier("batchImportExecutor") ThreadPoolExecutor batchExecutor,
                                       TransactionTemplate transactionTemplate,
-                                      DeviceAssetRepository repository) {
+                                      DeviceAssetMapper deviceAssetMapper) {
         this.batchExecutor = batchExecutor;
         this.transactionTemplate = transactionTemplate;
-        this.repository = repository;
+        this.deviceAssetMapper = deviceAssetMapper;
     }
 
     public BatchSummary importInParallel(int totalRows, int batchSize, Set<Integer> dirtyRowIndexes) {
@@ -56,24 +58,23 @@ public class ParallelBatchImportService {
 
             CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
                 try {
-                    // 关键：编程式事务将 MySQL 事务边界精确控制在单个批次内
+                    // 关键：编程式事务将 MyBatis + MySQL 的事务边界精确控制在单个批次内
                     Integer inserted = transactionTemplate.execute(status -> {
                         List<DeviceAssetRecord> chunk = loadChunk(startRow, endRow);
 
-                        // 查找本批是否存在模拟脏行
                         int dirtyPos = findFirstDirtyIndex(chunk, dirtySet);
                         if (dirtyPos >= 0) {
-                            // 先把脏行之前的半批数据真实执行 INSERT 发给 MySQL，再抛异常触发真实 InnoDB ROLLBACK
+                            // 先通过 MyBatis 把脏行之前的半批数据真实写入 MySQL，再抛异常验证 InnoDB 事务回滚
                             if (dirtyPos > 0) {
-                                repository.batchInsert(currentBatchNo, chunk.subList(0, dirtyPos));
+                                deviceAssetMapper.batchInsert(currentBatchNo, chunk.subList(0, dirtyPos));
                             }
                             int dirtyRowNo = chunk.get(dirtyPos).getRowIndex();
                             throw new IllegalArgumentException(
-                                    "第 " + dirtyRowNo + " 行设备编码非法/唯一键冲突，触发第 " + currentBatchNo + " 批 MySQL 事务回滚");
+                                    "第 " + dirtyRowNo + " 行设备编码非法/唯一键冲突，触发第 " + currentBatchNo + " 批 MyBatis+MySQL 事务回滚");
                         }
 
-                        // 整批正常 -> 单次 JDBC batchUpdate（rewriteBatchedStatements 合并为多值 INSERT）
-                        repository.batchInsert(currentBatchNo, chunk);
+                        // 整批正常 -> 调用 MyBatis XML <foreach> 批量插入
+                        deviceAssetMapper.batchInsert(currentBatchNo, chunk);
                         return chunk.size();
                     });
 
