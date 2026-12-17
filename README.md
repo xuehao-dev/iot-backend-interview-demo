@@ -23,7 +23,7 @@ CREATE DATABASE IF NOT EXISTS iot_interview_demo DEFAULT CHARACTER SET utf8mb4 C
 | `main` | 全部 3 个面试点汇总 | 包含全部代码、5 张真实 MySQL 表与 11 个集成测试 |
 | `feat/alarm-chain-strategy` | **面试点 1：告警校验与策略路由** | Spring `@Order` + `List` 责任链（真实 Redis 检修名单 Set + `SET NX EX` 5 分钟防重收敛）+ `EnumMap` 策略路由写入真实 MySQL `t_alarm_record` |
 | `feat/async-idempotent-compensation` | **面试点 2：异步幂等与失败补偿** | 真实 **Redisson 分布式锁**（WatchDog 自动续期）防并发 + MySQL `t_idempotent_record` 唯一索引防重投 + MySQL `t_spare_part_stock` 事务扣库存 + MySQL `t_fail_compensation` 联合索引扫描重放与超限转 `DEAD` |
-| `feat/parallel-batch-tx` | **面试点 3：100w 数据并行批处理与大事务拆分** | `CompletableFuture` + 自定义有界线程池（`CallerRunsPolicy` 背压，线程数小于 HikariCP 连接池上限）+ 真实 Spring `TransactionTemplate` 编程式事务 + `JdbcTemplate.batchUpdate`（`rewriteBatchedStatements=true`）向真实 MySQL 写入 100 万条数据并验证脏批次 InnoDB 精准回滚 |
+| `feat/parallel-batch-tx` | **面试点 3：100w 数据并行批处理与大事务拆分** | `CompletableFuture` + 自定义有界线程池（`CallerRunsPolicy` 背压，线程数小于 HikariCP 连接池上限）+ **MyBatis（`DeviceAssetMapper` + XML `<foreach>` 批量插入）** + 真实 Spring `TransactionTemplate` 编程式事务向 MySQL 写入 100 万条数据并验证脏批次 InnoDB 精准回滚 |
 
 ---
 
@@ -31,7 +31,7 @@ CREATE DATABASE IF NOT EXISTS iot_interview_demo DEFAULT CHARACTER SET utf8mb4 C
 
 1. **模块一（`com.example.alarm`）**：`AlarmProcessService` → `validator/`（真实 Redis）→ `handler/` + `AlarmRecordRepository`（真实 MySQL）
 2. **模块二（`com.example.alarm.compensation`）**：`AsyncWorkOrderConsumer` → `RedissonDistributedLock`（真实 Redisson）→ `IdempotentStore` / `FailCompensationRepository` / `DownstreamWorkOrderClient`（真实 MySQL）→ `CompensationReplayJob`
-3. **模块三（`com.example.alarm.batch`）**：`BatchThreadPoolConfig` → `ParallelBatchImportService`（真实 Spring `TransactionTemplate`）→ `DeviceAssetRepository`（真实 MySQL `batchUpdate`）
+3. **模块三（`com.example.alarm.batch`）**：`BatchThreadPoolConfig` → `ParallelBatchImportService`（真实 Spring `TransactionTemplate`）→ `DeviceAssetMapper` + `mapper/DeviceAssetMapper.xml`（MyBatis 批量插入）
 
 ---
 
