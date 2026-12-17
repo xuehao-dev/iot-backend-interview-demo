@@ -54,3 +54,16 @@ CREATE TABLE IF NOT EXISTS t_device_asset (
     workshop_code VARCHAR(32) NOT NULL COMMENT '所属车间编码',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='百万级设备台账导入表';
+
+-- 模块三进阶（1亿级）：大逻辑分片 + Checkpoint 断点续传表
+-- 1亿条按每片 100w 拆成 100 个 Shard，支持多机分片并行（XXL-JOB 分片广播）与宕机精准断点续传
+CREATE TABLE IF NOT EXISTS t_migration_shard (
+    shard_id INT PRIMARY KEY COMMENT '逻辑分片编号(1..N)',
+    start_id BIGINT NOT NULL COMMENT '分片起始主键ID(含)',
+    end_id BIGINT NOT NULL COMMENT '分片结束主键ID(含)',
+    cursor_id BIGINT NOT NULL COMMENT '当前已成功落库的游标ID(断点续传核心)',
+    status VARCHAR(32) NOT NULL COMMENT '状态(INIT/RUNNING/DONE/FAILED)',
+    committed_rows BIGINT NOT NULL DEFAULT 0 COMMENT '本分片已提交总行数',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='亿级数据迁移分片断点续传表';
